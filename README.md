@@ -16,7 +16,7 @@ Open **Collections** to see the 14 payments from October 2026 that need follow-u
 - **Transactions**: search the ledger by reference, customer or email, and filter by status, billing period or plan. Each row opens an inspector with the full payment notes, and the current page or all matching rows export as CSV.
 - **Collections**: filter pending and failed payments by month, then open any reference in Transactions.
 
-Screenshots: [Transactions — desktop](docs/screenshots/transactions-desktop.png) · [Transactions — mobile](docs/screenshots/transactions-mobile.png)
+Screenshots: [Transactions — desktop](docs/screenshots/transactions-desktop.png) · [Transactions — mobile](docs/screenshots/transactions-mobile.png) · [Collections — mobile](docs/screenshots/collections-mobile.png)
 
 The dashboard adapts to desktop and mobile, switches between light and dark themes, and offers keyboard shortcuts: `/` focuses search and `Esc` closes dialogs. Amounts are in USD and dates use UTC. Revenue includes paid transactions only; it is not MRR.
 
@@ -74,7 +74,7 @@ En **Collections** podés revisar los 14 pagos de octubre de 2026 que requieren 
 - **Transactions**: buscá en el libro de transacciones por referencia, cliente o correo, y filtrá por estado, período o plan. Cada fila abre un panel con las notas completas del pago, y la página actual o todo el filtro se exportan como CSV.
 - **Collections**: filtrá los pagos pendientes y rechazados por mes y abrí cada referencia en Transactions.
 
-Capturas: [Transactions — escritorio](docs/screenshots/transactions-desktop.png) · [Transactions — móvil](docs/screenshots/transactions-mobile.png)
+Capturas: [Transactions — escritorio](docs/screenshots/transactions-desktop.png) · [Transactions — móvil](docs/screenshots/transactions-mobile.png) · [Collections — móvil](docs/screenshots/collections-mobile.png)
 
 El dashboard funciona en escritorio y móvil, alterna entre tema claro y oscuro, y ofrece atajos de teclado: `/` enfoca la búsqueda y `Esc` cierra los paneles. Los importes están en USD y las fechas usan UTC. Los ingresos incluyen solo transacciones pagadas; no son MRR.
 
