@@ -13,7 +13,7 @@ export function StatusBadge({ status }: { status: TransactionStatus }) {
             : "status-failed",
       )}
     >
-      <span aria-hidden="true" />
+      <span className="status-dot" aria-hidden="true" />
       {status === "Success" ? "Paid" : status}
     </span>
   );

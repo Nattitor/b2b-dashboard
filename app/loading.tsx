@@ -7,23 +7,43 @@ export default function Loading() {
     >
       <span className="sr-only">Loading dashboard…</span>
       <div aria-hidden="true">
-        <div className="skeleton-block mb-3 h-8 w-3/4 max-w-96" />
-        <div className="skeleton-block mb-9 h-4 w-full max-w-80" />
-        <div className="kpi-grid">
+        <div className="mb-5 flex flex-wrap items-end justify-between gap-4">
+          <div className="space-y-2">
+            <div className="skeleton-block h-8 w-40" />
+            <div className="skeleton-block h-4 w-72 max-w-full" />
+          </div>
+          <div className="skeleton-block h-4 w-48" />
+        </div>
+
+        <div className="surface-panel kpi-strip">
           {[0, 1, 2, 3].map((index) => (
-            <div key={index} className="glass-panel p-5">
+            <div key={index} className="kpi-cell">
               <div className="skeleton-block h-4 w-2/3" />
-              <div className="skeleton-block my-5 h-8 w-3/4" />
-              <div className="skeleton-block h-3 w-full" />
+              <div className="skeleton-block my-3 h-7 w-3/4" />
+              <div className="skeleton-block h-4 w-1/2" />
             </div>
           ))}
         </div>
+
+        <div className="surface-panel my-5 p-4">
+          <div className="skeleton-block h-11 w-full" />
+        </div>
+
         <div className="overview-grid">
-          <div className="glass-panel p-6">
-            <div className="skeleton-block h-80 w-full" />
+          <div className="surface-panel panel-section">
+            <div className="skeleton-block h-72 w-full" />
           </div>
-          <div className="glass-panel p-6">
-            <div className="skeleton-block h-80 w-full" />
+          <div className="surface-panel panel-section">
+            <div className="skeleton-block h-72 w-full" />
+          </div>
+        </div>
+
+        <div className="surface-panel recent-panel p-5">
+          <div className="skeleton-block mb-4 h-6 w-48" />
+          <div className="space-y-3">
+            {[0, 1, 2, 3, 4].map((index) => (
+              <div key={index} className="skeleton-block h-11 w-full" />
+            ))}
           </div>
         </div>
       </div>

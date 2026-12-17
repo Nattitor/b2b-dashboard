@@ -7,19 +7,34 @@ export default function Loading() {
     >
       <span className="sr-only">Loading transactions…</span>
       <div aria-hidden="true">
-        <div className="skeleton-block mb-4 h-8 w-3/4 max-w-96" />
-        <div className="skeleton-block mb-9 h-4 w-full max-w-80" />
-        <div className="glass-panel p-5">
-          <div className="skeleton-block mb-7 h-11 w-full max-w-96" />
-          {Array.from({ length: 8 }, (_, index) => (
-            <div
-              key={index}
-              className="flex gap-4 border-t border-[#24303b] py-5"
-            >
-              <div className="skeleton-block h-8 w-1/2" />
-              <div className="skeleton-block ml-auto h-8 w-1/4" />
-            </div>
-          ))}
+        <div className="mb-5 flex flex-wrap items-end justify-between gap-4">
+          <div className="space-y-2">
+            <div className="skeleton-block h-8 w-44" />
+            <div className="skeleton-block h-4 w-80 max-w-full" />
+          </div>
+          <div className="skeleton-block h-4 w-36" />
+        </div>
+
+        <div className="surface-panel ledger-panel">
+          <div className="flex flex-wrap gap-3 border-b border-[var(--border-subtle)] p-4">
+            <div className="skeleton-block h-11 flex-1 min-w-48" />
+            <div className="skeleton-block h-11 w-36" />
+            <div className="skeleton-block h-11 w-32" />
+          </div>
+          <div className="flex gap-2 border-b border-[var(--border-subtle)] px-5 py-3">
+            {[0, 1, 2, 3].map((index) => (
+              <div key={index} className="skeleton-block h-10 w-20" />
+            ))}
+          </div>
+          <div className="divide-y divide-[var(--border-subtle)]">
+            {Array.from({ length: 10 }, (_, index) => (
+              <div key={index} className="flex items-center gap-4 px-5 py-3.5">
+                <div className="skeleton-block h-5 w-1/3" />
+                <div className="skeleton-block h-5 w-1/4" />
+                <div className="skeleton-block ml-auto h-5 w-20" />
+              </div>
+            ))}
+          </div>
         </div>
       </div>
     </div>

@@ -1,37 +1,36 @@
 import type { Metadata } from "next";
-import { Inter, Space_Grotesk, JetBrains_Mono } from "next/font/google";
-import { Sidebar } from "@/components/layout/Sidebar";
+import { IBM_Plex_Mono, IBM_Plex_Sans } from "next/font/google";
 import { Topbar } from "@/components/layout/Topbar";
 import "./globals.css";
 
-const inter = Inter({
-  variable: "--font-inter",
+const ibmPlexSans = IBM_Plex_Sans({
+  variable: "--font-sans-plex",
   subsets: ["latin"],
+  weight: ["400", "500", "600", "700"],
   display: "swap",
 });
-const spaceGrotesk = Space_Grotesk({
-  variable: "--font-space-grotesk",
+
+const ibmPlexMono = IBM_Plex_Mono({
+  variable: "--font-mono-plex",
   subsets: ["latin"],
+  weight: ["400", "500"],
   display: "swap",
 });
-const jetbrainsMono = JetBrains_Mono({
-  variable: "--font-jetbrains-mono",
-  subsets: ["latin"],
-  display: "swap",
-});
+
+const themeInitScript = `(function(){try{var t=localStorage.getItem("nattitor-theme");document.documentElement.dataset.theme=t==="dark"?"dark":"light";}catch(e){document.documentElement.dataset.theme="light";}})();`;
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://nattitor-dashboard.vercel.app"),
   title: {
     template: "%s · Nattitor Operations",
-    default: "Nattitor Operations · Business in focus",
+    default: "Nattitor Operations · Payments & Collections",
   },
   description:
-    "Revenue, customers, and collections in one read-only B2B workspace. A portfolio dashboard with synthetic demonstration data.",
+    "B2B payments, collections, and ledger workspace. Portfolio project using synthetic local SQLite data.",
   openGraph: {
     title: "Nattitor Operations",
     description:
-      "Your business, in focus. Revenue, customers, and collections in a B2B dashboard.",
+      "B2B payments, collections, and transaction ledger in a read-only SQLite workspace.",
     url: "https://nattitor-dashboard.vercel.app",
     siteName: "Nattitor Operations",
     locale: "en_US",
@@ -41,14 +40,14 @@ export const metadata: Metadata = {
         url: "/brand/portfolio-cover.png",
         width: 1200,
         height: 630,
-        alt: "Nattitor Operations · Business in focus",
+        alt: "Nattitor Operations · Payments and collections workspace",
       },
     ],
   },
   twitter: {
     card: "summary_large_image",
     title: "Nattitor Operations",
-    description: "Your business, in focus.",
+    description: "B2B payments, collections, and transaction ledger.",
   },
 };
 
@@ -58,26 +57,31 @@ export default function RootLayout({
   return (
     <html
       lang="en"
+      data-theme="light"
       data-scroll-behavior="smooth"
-      className={`${inter.variable} ${spaceGrotesk.variable} ${jetbrainsMono.variable} antialiased`}
+      suppressHydrationWarning
+      className={`${ibmPlexSans.variable} ${ibmPlexMono.variable} antialiased`}
     >
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
+      </head>
       <body>
         <a href="#main-content" className="skip-link">
           Skip to content
         </a>
-        <div className="sidebar-shell">
-          <Sidebar />
-        </div>
         <div className="app-shell">
           <Topbar />
           <main id="main-content" tabIndex={-1}>
             {children}
           </main>
           <footer className="app-footer">
-            <span>
-              NATTITOR <span className="text-slate-400">/ OPERATIONS</span>
-            </span>
-            <span>Built for a clearer picture.</span>
+            <div className="app-footer-inner">
+              <span>
+                Nattitor Operations · Read-only workspace (synthetic local
+                SQLite)
+              </span>
+              <span>Amounts in USD · Dates in UTC</span>
+            </div>
           </footer>
         </div>
       </body>

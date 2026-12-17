@@ -1,5 +1,10 @@
-import type { ReactNode } from "react";
-import { ArrowDownRight, ArrowUpRight, Minus } from "lucide-react";
+import Link from "next/link";
+import {
+  ArrowDownRight,
+  ArrowUpRight,
+  ChevronRight,
+  Minus,
+} from "lucide-react";
 import { cn } from "@/lib/utils";
 
 interface KpiCardProps {
@@ -8,8 +13,7 @@ interface KpiCardProps {
   growth?: number | null;
   suffix?: string;
   note: string;
-  icon: ReactNode;
-  featured?: boolean;
+  href?: string;
 }
 
 export function KpiCard({
@@ -18,43 +22,65 @@ export function KpiCard({
   growth,
   suffix = "%",
   note,
-  icon,
-  featured,
+  href,
 }: KpiCardProps) {
   const Direction =
     growth && growth < 0 ? ArrowDownRight : growth === 0 ? Minus : ArrowUpRight;
-  return (
-    <article className={cn("kpi-card glass-panel", featured && "kpi-featured")}>
-      <div className="flex items-center justify-between gap-2">
-        <h2 className="text-sm text-slate-400">{title}</h2>
-        <span className="kpi-icon" aria-hidden="true">
-          {icon}
-        </span>
+
+  const content = (
+    <>
+      <div className="kpi-label">
+        <span>{title}</span>
+        {href && (
+          <ChevronRight
+            className="size-4 shrink-0 text-[var(--ink-muted)]"
+            aria-hidden="true"
+          />
+        )}
       </div>
-      <p className="kpi-value">{value}</p>
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+      <p className="kpi-number tabular-nums">{value}</p>
+      <div className="kpi-delta-row tabular-nums">
         {growth !== undefined &&
           (growth === null ? (
-            <span className="text-slate-300">New baseline</span>
+            <span className="delta-neutral">New baseline</span>
           ) : (
             <span
               className={cn(
-                "inline-flex items-center gap-1 font-medium",
+                "inline-flex items-center gap-1",
                 growth < 0
-                  ? "text-rose-300"
+                  ? "delta-negative"
                   : growth > 0
-                    ? "text-emerald-300"
-                    : "text-slate-300",
+                    ? "delta-positive"
+                    : "delta-neutral",
               )}
             >
-              <Direction className="size-3.5" aria-hidden="true" />
+              <Direction className="size-3.5 shrink-0" aria-hidden="true" />
               {growth > 0 ? "+" : ""}
               {growth.toFixed(1)}
-              {suffix}
+              {suffix === " pp" ? (
+                <>
+                  {" "}
+                  <abbr title="Percentage points" className="no-underline">
+                    pp
+                  </abbr>
+                </>
+              ) : (
+                suffix
+              )}
             </span>
           ))}
-        <span className="text-slate-400">{note}</span>
+        <span>{note}</span>
       </div>
-    </article>
+    </>
   );
+
+  if (href) {
+    return (
+      <Link href={href} className="kpi-cell">
+        {content}
+      </Link>
+    );
+  }
+
+  return <article className="kpi-cell">{content}</article>;
 }

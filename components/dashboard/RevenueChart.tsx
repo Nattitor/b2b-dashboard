@@ -1,67 +1,91 @@
 "use client";
 
-import { useId, useState } from "react";
-import {
-  AreaChart,
-  Area,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  ResponsiveContainer,
-  type TooltipContentProps,
-} from "recharts";
-import { formatMoney, formatMonth, formatMonthShort } from "@/lib/format";
+import Link from "next/link";
+import { useState } from "react";
+import { formatMoney, formatMonth, formatMonthAxis } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { ChartPoint } from "@/lib/types";
 
-function RevenueTooltip({
-  active,
-  payload,
-}: Partial<TooltipContentProps<number, string>>) {
-  const point = payload?.[0]?.payload as ChartPoint | undefined;
-  if (!active || !point) return null;
-  return (
-    <div className="chart-tooltip">
-      <p className="text-xs text-slate-300">{formatMonth(point.date)}</p>
-      <p className="mt-1 font-mono text-base text-[#58e0ce]">
-        {formatMoney(point.revenue)}
-      </p>
-    </div>
-  );
+function computeNiceScale(maxValue: number) {
+  const safeMax = Math.max(maxValue, 100);
+  const rawStep = safeMax / 4;
+  const magnitude = Math.pow(10, Math.floor(Math.log10(rawStep)));
+  const fraction = rawStep / magnitude;
+  const niceFractions = [1, 1.5, 2, 2.5, 4, 5, 8, 10];
+  const niceFraction =
+    niceFractions.find((candidate) => candidate >= fraction) ?? 10;
+  const step = niceFraction * magnitude;
+  const maxTick = step * 4;
+  const ticks = [4, 3, 2, 1, 0].map((multiplier) => step * multiplier);
+  return { maxTick, ticks };
 }
 
-export function RevenueChart({ data }: { data: ChartPoint[] }) {
-  const [range, setRange] = useState(6);
-  const gradient = useId().replace(/:/g, "");
+function formatAxisDollar(value: number): string {
+  if (value === 0) return "$0";
+  if (value >= 1000) {
+    const thousands = value / 1000;
+    return Number.isInteger(thousands)
+      ? `$${thousands}k`
+      : `$${thousands.toFixed(1)}k`;
+  }
+  return `$${Math.round(value)}`;
+}
+
+export function RevenueChart({
+  data,
+  asOf,
+  initialRange = 6,
+}: {
+  data: ChartPoint[];
+  asOf: string;
+  initialRange?: 6 | 12;
+}) {
+  const [range, setRange] = useState<6 | 12>(initialRange);
   const visible = data.slice(-range);
   const total = visible.reduce((sum, point) => sum + point.revenue, 0);
+  const maxRevenue = Math.max(...visible.map((point) => point.revenue), 0);
+  const { maxTick, ticks } = computeNiceScale(maxRevenue);
+  const currentPeriod = asOf.slice(0, 7);
+
+  function selectRange(months: 6 | 12) {
+    setRange(months);
+    if (typeof window !== "undefined") {
+      const url = new URL(window.location.href);
+      if (months === 12) url.searchParams.set("range", "12");
+      else url.searchParams.delete("range");
+      window.history.replaceState(
+        null,
+        "",
+        `${url.pathname}${url.search}${url.hash}`,
+      );
+    }
+  }
+
   return (
     <section
-      className="glass-panel chart-panel"
+      className="surface-panel panel-section"
       aria-labelledby="revenue-heading"
     >
-      <div className="flex flex-wrap items-start justify-between gap-4">
+      <div className="panel-header-row">
         <div>
-          <div className="eyebrow mb-2">CASH FLOW</div>
           <h2 id="revenue-heading" className="section-title">
-            Revenue performance
+            Monthly collected revenue
           </h2>
-          <p className="mt-1 text-xs text-slate-400">
-            Successful collections · USD · UTC
+          <p className="section-caption">
+            Paid transactions in USD (UTC) · Select a bar to open that month
           </p>
         </div>
         <div
-          className="segmented"
+          className="range-tabs"
           role="group"
           aria-label="Revenue chart period"
         >
-          {[6, 12].map((months) => (
+          {([6, 12] as const).map((months) => (
             <button
               key={months}
               type="button"
               aria-pressed={range === months}
-              onClick={() => setRange(months)}
+              onClick={() => selectRange(months)}
               className={cn(range === months && "selected")}
             >
               {months} months
@@ -69,109 +93,121 @@ export function RevenueChart({ data }: { data: ChartPoint[] }) {
           ))}
         </div>
       </div>
-      <div className="mt-6 flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <p className="font-mono text-[1.65rem] font-semibold tracking-tight text-white">
-          {formatMoney(total)}
-        </p>
-        <span className="text-xs text-slate-400">collected in this view</span>
-      </div>
-      <div
-        className="chart-canvas mt-6"
-        role="img"
-        aria-label={`Revenue for the last ${range} months. Total ${formatMoney(total)}. Exact monthly values follow in the data table.`}
-      >
-        <ResponsiveContainer width="100%" height="100%" minWidth={0}>
-          <AreaChart
-            data={visible}
-            margin={{ top: 12, right: 8, left: -12, bottom: 4 }}
-            accessibilityLayer
-          >
-            <defs>
-              <linearGradient id={gradient} x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#58e0ce" stopOpacity={0.25} />
-                <stop offset="100%" stopColor="#58e0ce" stopOpacity={0.01} />
-              </linearGradient>
-            </defs>
-            <CartesianGrid
-              vertical={false}
-              stroke="#26313b"
-              strokeDasharray="3 5"
-            />
-            <XAxis
-              dataKey="date"
-              tickFormatter={formatMonthShort}
-              axisLine={false}
-              tickLine={false}
-              minTickGap={20}
-              tick={{ fill: "#94a3b8", fontSize: 11 }}
-              dy={8}
-            />
-            <YAxis
-              width={56}
-              tickFormatter={(value: number) =>
-                value >= 1000 ? `$${(value / 1000).toFixed(0)}k` : `$${value}`
-              }
-              axisLine={false}
-              tickLine={false}
-              tick={{ fill: "#94a3b8", fontSize: 11 }}
-            />
-            <Tooltip
-              content={<RevenueTooltip />}
-              cursor={{ stroke: "#71929f", strokeDasharray: "4 4" }}
-            />
-            <Area
-              type="monotone"
-              dataKey="revenue"
-              name="Collected"
-              stroke="#58e0ce"
-              strokeWidth={2.5}
-              fill={`url(#${gradient})`}
-              isAnimationActive={false}
-              activeDot={{
-                r: 5,
-                fill: "#58e0ce",
-                stroke: "#0b1017",
-                strokeWidth: 3,
-              }}
-            />
-          </AreaChart>
-        </ResponsiveContainer>
-      </div>
-      <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#24303b] pt-4 text-xs text-slate-400">
-        <span className="inline-flex items-center gap-2">
-          <span
-            className="size-1.5 rounded-full bg-[#58e0ce]"
-            aria-hidden="true"
-          />
-          Collected revenue
+
+      <div className="chart-summary-value">
+        <p className="chart-total tabular-nums">{formatMoney(total)}</p>
+        <span className="text-sm text-[var(--ink-muted)]">
+          paid across {range} months
         </span>
-        <span>Latest month is month to date</span>
       </div>
-      <details className="data-details mt-4">
+
+      <figure className="native-chart-wrap" aria-labelledby="revenue-heading">
+        <figcaption className="sr-only">
+          Monthly paid revenue for the last {range} months, totaling{" "}
+          {formatMoney(total)}. Exact values follow in the monthly data table.
+        </figcaption>
+
+        <div className="native-chart-plot">
+          <div className="native-y-axis" aria-hidden="true">
+            {ticks.map((tick) => (
+              <span key={tick}>{formatAxisDollar(tick)}</span>
+            ))}
+          </div>
+
+          <div className="native-bars-stage">
+            <div className="native-gridlines" aria-hidden="true">
+              {ticks.map((tick) => (
+                <div key={tick} className="native-gridline" />
+              ))}
+            </div>
+
+            <div className="native-bars-row">
+              {visible.map((point, index) => {
+                const period = point.date.slice(0, 7);
+                const isMtd = period === currentPeriod;
+                const heightPct =
+                  maxTick > 0
+                    ? Math.min(100, (point.revenue / maxTick) * 100)
+                    : 0;
+                const fullMonth = formatMonth(point.date);
+                const shortLabel = formatMonthAxis(
+                  point.date,
+                  range === 12,
+                  index === 0,
+                );
+                return (
+                  <div key={point.date} className="native-bar-col">
+                    <Link
+                      href={`/transactions?status=Success&period=${period}`}
+                      aria-label={`${fullMonth}${isMtd ? " (month to date)" : ""}: ${formatMoney(point.revenue)}. View paid transactions.`}
+                      className="native-bar-link"
+                    >
+                      <span className="native-bar-tooltip tabular-nums">
+                        <strong>{fullMonth}</strong>
+                        {isMtd ? " (MTD)" : ""} · Paid:{" "}
+                        {formatMoney(point.revenue)}
+                      </span>
+                      <span
+                        className={cn("native-bar-fill", isMtd && "is-mtd")}
+                        style={{ height: `${heightPct}%` }}
+                      />
+                    </Link>
+                    <span className="native-x-label">{shortLabel}</span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      </figure>
+
+      <div className="chart-legend-row">
+        <div className="flex flex-wrap items-center gap-4">
+          <span className="inline-flex items-center gap-2">
+            <span className="legend-swatch" aria-hidden="true" />
+            <span>Paid · closed month</span>
+          </span>
+          <span className="inline-flex items-center gap-2">
+            <span className="legend-swatch is-mtd" aria-hidden="true" />
+            <span>Paid · current month to date</span>
+          </span>
+        </div>
+      </div>
+
+      <details className="data-details">
         <summary>View monthly data</summary>
-        <table className="mt-3 w-full text-left text-xs">
+        <table>
           <caption className="sr-only">
-            Monthly collected revenue in US dollars
+            Monthly paid revenue in US dollars
           </caption>
           <thead>
             <tr>
-              <th scope="col">Month</th>
+              <th scope="col" className="text-left">
+                Month
+              </th>
               <th scope="col" className="text-right">
-                Collected
+                Paid
               </th>
             </tr>
           </thead>
           <tbody>
-            {visible.map((point) => (
-              <tr key={point.date}>
-                <th scope="row" className="py-2 font-normal text-slate-300">
-                  {formatMonth(point.date)}
-                </th>
-                <td className="text-right font-mono text-slate-200">
-                  {formatMoney(point.revenue)}
-                </td>
-              </tr>
-            ))}
+            {visible.map((point) => {
+              const isMtd = point.date.slice(0, 7) === currentPeriod;
+              return (
+                <tr key={point.date}>
+                  <th
+                    scope="row"
+                    className="text-left font-normal text-[var(--ink-secondary)]"
+                  >
+                    {formatMonth(point.date)}
+                    {isMtd ? " (MTD)" : ""}
+                  </th>
+                  <td className="text-right tabular-nums font-medium text-[var(--ink-primary)]">
+                    {formatMoney(point.revenue)}
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </details>
