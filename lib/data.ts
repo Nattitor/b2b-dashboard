@@ -2,7 +2,11 @@ import "server-only";
 import { cache } from "react";
 import type { DatabaseSync } from "node:sqlite";
 import { openLocalDatabase } from "./local-database";
-import { readLocalLedger, readLocalSnapshot } from "./local-queries";
+import {
+  readLocalLedger,
+  readLocalLedgerExport,
+  readLocalSnapshot,
+} from "./local-queries";
 import type { LedgerFilters } from "./types";
 
 function readDatabase<T>(read: (database: DatabaseSync) => T): T {
@@ -27,4 +31,8 @@ export const getDashboardSnapshot = cache(async () =>
 
 export async function getLedger(filters: LedgerFilters) {
   return readDatabase((database) => readLocalLedger(database, filters));
+}
+
+export async function getLedgerExport(filters: LedgerFilters) {
+  return readDatabase((database) => readLocalLedgerExport(database, filters));
 }

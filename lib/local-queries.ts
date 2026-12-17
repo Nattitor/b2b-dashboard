@@ -1,11 +1,16 @@
 import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
-import { growth } from "./filters";
+import { growth, PERIOD_PATTERN } from "./filters";
 import {
   parseLedgerResult,
   parseSnapshot,
   parseTransaction,
 } from "./validation";
-import { transactionStatuses, type LedgerFilters } from "./types";
+import {
+  ledgerPageSizes,
+  transactionStatuses,
+  type LedgerFilters,
+  type LedgerPageSize,
+} from "./types";
 
 type Row = Record<string, SQLOutputValue>;
 
@@ -28,7 +33,7 @@ function readTransaction<T>(database: DatabaseSync, read: () => T): T {
 }
 
 const transactionColumns = `
-  t.id, t.amount_cents / 100.0 AS amount, t.status, t.created_at,
+  t.id, t.amount_cents / 100.0 AS amount, t.status, t.payment_method, t.status_note, t.created_at,
   c.name AS customer_name, c.email AS customer_email, p.plan_name AS plan
 `;
 const transactionTables = `transactions t
@@ -40,10 +45,33 @@ function transaction(row: Row) {
     id: row.id,
     amount: row.amount,
     status: row.status,
+    payment_method: row.payment_method,
+    status_note: row.status_note,
     created_at: row.created_at,
     customer: { name: row.customer_name, email: row.customer_email },
     plan: row.plan,
   });
+}
+
+function validateLedgerFilters(filters: LedgerFilters) {
+  if (
+    !Number.isSafeInteger(filters.page) ||
+    filters.page < 1 ||
+    filters.page > 100_000 ||
+    !ledgerPageSizes.includes(filters.pageSize as LedgerPageSize) ||
+    !["created_at", "amount"].includes(filters.sortBy) ||
+    !["asc", "desc"].includes(filters.order) ||
+    (filters.status !== "All" &&
+      !transactionStatuses.includes(filters.status)) ||
+    typeof filters.query !== "string" ||
+    filters.query.length > 100 ||
+    typeof filters.period !== "string" ||
+    (filters.period !== "" && !PERIOD_PATTERN.test(filters.period)) ||
+    typeof filters.plan !== "string" ||
+    filters.plan.length > 100
+  ) {
+    throw new Error("Invalid ledger parameters");
+  }
 }
 
 export function readLocalSnapshot(database: DatabaseSync) {
@@ -112,6 +140,23 @@ export function readLocalSnapshot(database: DatabaseSync) {
     `,
       )
       .get(asOf, start.toISOString(), asOf)!;
+    const activeCustomers = database
+      .prepare(
+        `
+      SELECT id, name, email, created_at, status
+      FROM customers
+      WHERE status = 'Active' AND created_at <= ?
+      ORDER BY created_at ASC, id ASC LIMIT 100001
+    `,
+      )
+      .all(asOf)
+      .map((row) => ({
+        id: row.id,
+        name: row.name,
+        email: row.email,
+        created_at: row.created_at,
+        status: row.status,
+      }));
     const chart = Array.from({ length: 12 }, (_, index) => ({
       date: new Date(
         Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 11 + index, 1),
@@ -166,6 +211,7 @@ export function readLocalSnapshot(database: DatabaseSync) {
       successfulPayments: paid,
       paymentGrowth: growth(paid, previousPaid),
       activeCustomers: number(customers.active),
+      activeCustomerList: activeCustomers,
       newCustomers: number(customers.acquired),
       successRate: rate,
       rateChange: rate - previousRate,
@@ -184,44 +230,56 @@ export function readLocalLedger(
   database: DatabaseSync,
   filters: LedgerFilters,
 ) {
-  if (
-    !Number.isSafeInteger(filters.page) ||
-    filters.page < 1 ||
-    filters.page > 100_000 ||
-    filters.pageSize !== 10 ||
-    !["created_at", "amount"].includes(filters.sortBy) ||
-    !["asc", "desc"].includes(filters.order) ||
-    (filters.status !== "All" &&
-      !transactionStatuses.includes(filters.status)) ||
-    typeof filters.query !== "string" ||
-    filters.query.length > 100
-  )
-    throw new Error("Invalid ledger parameters");
+  validateLedgerFilters(filters);
   return readTransaction(database, () => {
     const query = filters.query.toLocaleLowerCase("en-US");
-    const parameters = [
-      filters.status,
-      filters.status,
+    const scopedParameters = [
       query,
       query,
       query,
       query,
+      filters.period,
+      filters.period,
+      filters.plan,
+      filters.plan,
     ];
-    const where = `(? = 'All' OR t.status = ?) AND
-      (? = '' OR instr(search_fold(t.id), ?) > 0 OR instr(search_fold(c.name), ?) > 0 OR instr(search_fold(c.email), ?) > 0)`;
-    const totalCount = number(
-      database
-        .prepare(
-          `
-      SELECT COUNT(*) AS count FROM ${transactionTables} WHERE ${where}
+    const scopedWhere = `
+      (? = '' OR instr(search_fold(t.id), ?) > 0 OR instr(search_fold(c.name), ?) > 0 OR instr(search_fold(c.email), ?) > 0)
+      AND (? = '' OR substr(t.created_at, 1, 7) = ?)
+      AND (? = '' OR p.plan_name = ?)
+    `;
+    const countsRow = database
+      .prepare(
+        `
+      SELECT
+        COUNT(*) AS all_count,
+        COALESCE(SUM(t.status = 'Success'), 0) AS success_count,
+        COALESCE(SUM(t.status = 'Pending'), 0) AS pending_count,
+        COALESCE(SUM(t.status = 'Failed'), 0) AS failed_count
+      FROM ${transactionTables} WHERE ${scopedWhere}
     `,
-        )
-        .get(...parameters)?.count,
-    );
+      )
+      .get(...scopedParameters)!;
+    const statusCounts = {
+      All: number(countsRow.all_count),
+      Success: number(countsRow.success_count),
+      Pending: number(countsRow.pending_count),
+      Failed: number(countsRow.failed_count),
+    };
+    const totalCount =
+      filters.status === "All"
+        ? statusCounts.All
+        : statusCounts[filters.status];
     const page = Math.min(
       filters.page,
       Math.max(1, Math.ceil(totalCount / filters.pageSize)),
     );
+    const fullWhere = `(? = 'All' OR t.status = ?) AND ${scopedWhere}`;
+    const fullParameters = [
+      filters.status,
+      filters.status,
+      ...scopedParameters,
+    ];
     // These identifiers come only from the validated allowlists above.
     const column =
       filters.sortBy === "amount" ? "t.amount_cents" : "t.created_at";
@@ -229,17 +287,75 @@ export function readLocalLedger(
     const data = database
       .prepare(
         `
-      SELECT ${transactionColumns} FROM ${transactionTables} WHERE ${where}
+      SELECT ${transactionColumns} FROM ${transactionTables} WHERE ${fullWhere}
       ORDER BY ${column} ${order}, t.id ASC LIMIT ? OFFSET ?
     `,
       )
-      .all(...parameters, filters.pageSize, (page - 1) * filters.pageSize)
+      .all(...fullParameters, filters.pageSize, (page - 1) * filters.pageSize)
       .map(transaction);
+    const availablePeriods = database
+      .prepare(
+        `SELECT DISTINCT substr(created_at, 1, 7) AS period FROM transactions ORDER BY period DESC LIMIT 120`,
+      )
+      .all()
+      .map((row) => row.period);
+    const availablePlans = database
+      .prepare(`SELECT plan_name FROM plans ORDER BY plan_name ASC LIMIT 100`)
+      .all()
+      .map((row) => row.plan_name);
+
     return parseLedgerResult({
       data,
       totalCount,
       page,
       pageSize: filters.pageSize,
+      statusCounts,
+      availablePeriods,
+      availablePlans,
     });
+  });
+}
+
+export function readLocalLedgerExport(
+  database: DatabaseSync,
+  filters: LedgerFilters,
+  limit = 5000,
+) {
+  validateLedgerFilters(filters);
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 10_000) {
+    throw new Error("Invalid export limit");
+  }
+  return readTransaction(database, () => {
+    const query = filters.query.toLocaleLowerCase("en-US");
+    const fullWhere = `
+      (? = 'All' OR t.status = ?)
+      AND (? = '' OR instr(search_fold(t.id), ?) > 0 OR instr(search_fold(c.name), ?) > 0 OR instr(search_fold(c.email), ?) > 0)
+      AND (? = '' OR substr(t.created_at, 1, 7) = ?)
+      AND (? = '' OR p.plan_name = ?)
+    `;
+    const fullParameters = [
+      filters.status,
+      filters.status,
+      query,
+      query,
+      query,
+      query,
+      filters.period,
+      filters.period,
+      filters.plan,
+      filters.plan,
+    ];
+    const column =
+      filters.sortBy === "amount" ? "t.amount_cents" : "t.created_at";
+    const order = filters.order === "asc" ? "ASC" : "DESC";
+    return database
+      .prepare(
+        `
+      SELECT ${transactionColumns} FROM ${transactionTables} WHERE ${fullWhere}
+      ORDER BY ${column} ${order}, t.id ASC LIMIT ?
+    `,
+      )
+      .all(...fullParameters, limit)
+      .map(transaction);
   });
 }

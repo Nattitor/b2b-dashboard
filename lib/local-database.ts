@@ -72,7 +72,7 @@ function initializeNewDatabase(filePath: string): void {
         demoPlans.map((item) => [item.plan_name, item.id]),
       );
       const insertTransaction = database.prepare(
-        "INSERT INTO transactions (id, customer_id, plan_id, amount_cents, status, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+        "INSERT INTO transactions (id, customer_id, plan_id, amount_cents, status, payment_method, status_note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
       );
       for (const transaction of dataset.transactions) {
         const customerId = customerIds.get(transaction.customer.email);
@@ -85,6 +85,8 @@ function initializeNewDatabase(filePath: string): void {
           planId,
           Math.round(transaction.amount * 100),
           transaction.status,
+          transaction.payment_method,
+          transaction.status_note,
           transaction.created_at,
         );
       }

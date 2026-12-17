@@ -1,5 +1,5 @@
 export const LOCAL_APPLICATION_ID = 0x4e415454;
-export const LOCAL_SCHEMA_VERSION = 1;
+export const LOCAL_SCHEMA_VERSION = 2;
 
 // Applied only to a newly created temporary database, never an existing file.
 export const LOCAL_SCHEMA = `
@@ -30,6 +30,8 @@ export const LOCAL_SCHEMA = `
     plan_id TEXT NOT NULL REFERENCES plans(id),
     amount_cents INTEGER NOT NULL CHECK (amount_cents BETWEEN 0 AND 9007199254740991),
     status TEXT NOT NULL CHECK (status IN ('Success', 'Pending', 'Failed')),
+    payment_method TEXT NOT NULL CHECK (payment_method IN ('ACH', 'Card', 'Wire')),
+    status_note TEXT NOT NULL CHECK (length(status_note) BETWEEN 1 AND 200),
     created_at TEXT NOT NULL CHECK (
       created_at GLOB '????-??-??T??:??:??.???Z' AND datetime(created_at) IS NOT NULL
     )

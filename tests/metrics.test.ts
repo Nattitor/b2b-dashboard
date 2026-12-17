@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { buildTransactionsCsv, csvCell } from "../lib/csv";
 import { createDemoDataset, DEMO_AS_OF } from "../lib/demo";
 import { filterLedger, buildSnapshot } from "../lib/metrics";
 import type {
@@ -10,9 +11,9 @@ import type {
 } from "../lib/types";
 
 const customer: Customer = {
-  id: "c1",
-  name: "Acme North",
-  email: "owner@acme.example",
+  id: "CUS-0001",
+  name: "Harbor Freight Tech",
+  email: "billing@harborfreighttech.example",
   created_at: "2024-01-01T00:00:00.000Z",
   status: "Active",
 };
@@ -23,11 +24,13 @@ const tx = (
   status: Transaction["status"] = "Success",
   name = customer.name,
   email = customer.email,
-  plan = "Basic",
+  plan = "Starter",
 ): Transaction => ({
   id,
   amount,
   status,
+  payment_method: "ACH",
+  status_note: "Settled via ACH clearing",
   created_at: date,
   customer: { name, email },
   plan,
@@ -39,6 +42,8 @@ const ledgerFilters = (patch: Partial<LedgerFilters> = {}): LedgerFilters => ({
   order: "asc",
   query: "",
   status: "All",
+  period: "",
+  plan: "",
   ...patch,
 });
 const dataset = (
@@ -74,7 +79,6 @@ test("compares equal elapsed UTC periods and clips comparison across January", (
     "2026-01-10T12:00:00.000Z",
   );
   assert.equal(s.revenue, 20);
-  // Both windows include the same exact UTC cutoff; prior revenue is 20 + 10.
   assert.ok(Math.abs(s.revenueGrowth! - -100 / 3) < 1e-10);
   assert.equal(s.successfulPayments, 1);
   assert.equal(s.paymentGrowth, -50);
@@ -124,13 +128,13 @@ test("chart always has 12 chronological months, including empty months", () => {
 test("active customers differ from new customer signups and future signups are excluded", () => {
   const inactive: Customer = {
     ...customer,
-    id: "c2",
+    id: "CUS-0002",
     status: "Inactive",
     created_at: "2026-10-03T00:00:00.000Z",
   };
   const future: Customer = {
     ...customer,
-    id: "c3",
+    id: "CUS-0003",
     status: "Active",
     created_at: "2026-10-31T00:00:00.000Z",
   };
@@ -154,23 +158,34 @@ test("success rate uses all current payments, not recurring revenue amounts", ()
   assert.equal(s.successRate, 100 / 3);
 });
 
-test("filters ID, name, email literally, case-insensitively, and combines status", () => {
+test("filters ID, name, email literally, case-insensitively, and combines period, plan, and statusCounts", () => {
   const rows = [
     tx(
       "a+b",
-      "2026-01-01T00:00:00.000Z",
-      1,
+      "2026-10-01T00:00:00.000Z",
+      100,
       "Success",
-      "Acme [North]",
-      "a+b@acme.example",
+      "Kestrel [Medical]",
+      "a+b@kestrel.example",
+      "Scale",
     ),
     tx(
       "other",
-      "2026-01-02T00:00:00.000Z",
-      2,
+      "2026-10-02T00:00:00.000Z",
+      50,
       "Failed",
-      "Beta",
-      "beta@example",
+      "Kestrel [Medical]",
+      "a+b@kestrel.example",
+      "Starter",
+    ),
+    tx(
+      "prior",
+      "2026-09-02T00:00:00.000Z",
+      25,
+      "Pending",
+      "Kestrel [Medical]",
+      "prior@kestrel.example",
+      "Scale",
     ),
   ];
   assert.equal(
@@ -178,40 +193,57 @@ test("filters ID, name, email literally, case-insensitively, and combines status
     "a+b",
   );
   assert.equal(
-    filterLedger(rows, ledgerFilters({ query: "[north]" })).data.length,
-    1,
+    filterLedger(rows, ledgerFilters({ query: "[medical]" })).data.length,
+    3,
   );
-  assert.equal(
-    filterLedger(rows, ledgerFilters({ query: "BETA@EXAMPLE" })).data[0].id,
-    "other",
+  const scoped = filterLedger(
+    rows,
+    ledgerFilters({
+      query: "A+B@KESTREL.EXAMPLE",
+      period: "2026-10",
+      status: "Success",
+    }),
   );
   assert.deepEqual(
-    filterLedger(rows, ledgerFilters({ query: "acme", status: "Failed" })).data,
-    [],
-  );
-  assert.deepEqual(
-    filterLedger(
-      rows,
-      ledgerFilters({ query: "acme", status: "Success" }),
-    ).data.map((x) => x.id),
+    scoped.data.map((x) => x.id),
     ["a+b"],
+  );
+  assert.deepEqual(scoped.statusCounts, {
+    All: 2,
+    Success: 1,
+    Pending: 0,
+    Failed: 1,
+  });
+  const byPlan = filterLedger(
+    rows,
+    ledgerFilters({ period: "2026-10", plan: "Starter" }),
+  );
+  assert.deepEqual(
+    byPlan.data.map((x) => x.id),
+    ["other"],
   );
 });
 
 test("out-of-range and empty pagination return safe page and accurate count", () => {
-  const rows = [
-    tx("a", "2026-01-01T00:00:00.000Z", 1),
-    tx("b", "2026-01-02T00:00:00.000Z", 2),
-  ];
-  assert.deepEqual(
-    filterLedger(rows, ledgerFilters({ page: 99, pageSize: 1 })),
-    { data: [rows[1]], totalCount: 2, page: 2, pageSize: 1 },
+  const rows = Array.from({ length: 12 }, (_, index) =>
+    tx(
+      `id-${String(index + 1).padStart(2, "0")}`,
+      "2026-01-01T00:00:00.000Z",
+      index + 1,
+    ),
   );
+  const clamped = filterLedger(rows, ledgerFilters({ page: 99, pageSize: 10 }));
+  assert.equal(clamped.page, 2);
+  assert.equal(clamped.totalCount, 12);
+  assert.equal(clamped.data.length, 2);
   assert.deepEqual(filterLedger([], ledgerFilters({ page: 5 })), {
     data: [],
     totalCount: 0,
     page: 1,
     pageSize: 10,
+    statusCounts: { All: 0, Success: 0, Pending: 0, Failed: 0 },
+    availablePeriods: [],
+    availablePlans: [],
   });
 });
 
@@ -232,15 +264,32 @@ test("sort tie-break is deterministic and input array remains unchanged", () => 
   assert.deepEqual(rows, before);
 });
 
-test("demo fixture is deterministic, synthetic, and contains no payment before customer creation", () => {
+test("demo fixture is deterministic, synthetic, acquires October customers, and has no payment before customer creation", () => {
   const a = createDemoDataset();
   const b = createDemoDataset();
   assert.deepEqual(a, b);
   assert.equal(DEMO_AS_OF, "2026-10-30T12:00:00.000Z");
   assert.ok(a.customers.every((c) => c.email.endsWith(".example")));
+  assert.ok(a.transactions.every((t) => /^PAY-202[56]-\d{4}$/.test(t.id)));
   const created = new Map(a.customers.map((c) => [c.email, c.created_at]));
   assert.ok(
     a.transactions.every((t) => t.created_at >= created.get(t.customer.email)!),
   );
   assert.ok(a.customers.length > 0 && a.transactions.length > 0);
+  const snapshot = buildSnapshot(a, DEMO_AS_OF);
+  assert.ok(snapshot.newCustomers > 0);
+});
+
+test("CSV export neutralizes formula injection prefixes", () => {
+  assert.equal(csvCell("=CMD()"), '"\'=CMD()"');
+  assert.equal(csvCell("  +SUM(A1:A2)"), '"\'  +SUM(A1:A2)"');
+  const csv = buildTransactionsCsv([
+    tx("PAY-2026-0001", "2026-10-28T10:00:00.000Z", 49, "Success", "=Evil Co"),
+  ]).replace(/^\uFEFF/, "");
+  const lines = csv.split("\r\n");
+  assert.equal(
+    lines[0],
+    '"Transaction ID","Customer","Email","Plan","Method","Amount USD","Status","Notes","Created UTC"',
+  );
+  assert.ok(lines[1].includes('"\'=Evil Co"'));
 });

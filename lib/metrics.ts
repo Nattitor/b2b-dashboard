@@ -73,15 +73,20 @@ export function buildSnapshot(
     plan.transactions++;
     plans.set(item.plan, plan);
   }
+  const activeCustomerList = dataset.customers
+    .filter((item) => item.status === "Active" && item.created_at <= asOf)
+    .sort(
+      (a, b) =>
+        a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id),
+    );
   return {
     asOf,
     revenue: sum(paid),
     revenueGrowth: growth(sum(paid), sum(previousPaid)),
     successfulPayments: paid.length,
     paymentGrowth: growth(paid.length, previousPaid.length),
-    activeCustomers: dataset.customers.filter(
-      (item) => item.status === "Active" && item.created_at <= asOf,
-    ).length,
+    activeCustomers: activeCustomerList.length,
+    activeCustomerList,
     newCustomers: dataset.customers.filter(
       (item) =>
         item.created_at >= start.toISOString() && item.created_at <= asOf,
@@ -93,7 +98,9 @@ export function buildSnapshot(
     failedAmount: sum(failed),
     failedCount: failed.length,
     chart,
-    plans: [...plans.values()].sort((a, b) => b.revenue - a.revenue),
+    plans: [...plans.values()].sort(
+      (a, b) => b.revenue - a.revenue || a.name.localeCompare(b.name),
+    ),
     recentTransactions: dataset.transactions
       .filter((item) => item.created_at <= asOf)
       .sort(
@@ -109,14 +116,25 @@ export function filterLedger(
   filters: LedgerFilters,
 ): LedgerResult {
   const query = filters.query.toLocaleLowerCase("en-US");
-  const matches = transactions.filter(
+  const scoped = transactions.filter(
     (item) =>
-      (filters.status === "All" || item.status === filters.status) &&
+      (!filters.period || item.created_at.slice(0, 7) === filters.period) &&
+      (!filters.plan || item.plan === filters.plan) &&
       (!query ||
         [item.id, item.customer.name, item.customer.email].some((value) =>
           value.toLocaleLowerCase("en-US").includes(query),
         )),
   );
+  const statusCounts = {
+    All: scoped.length,
+    Success: scoped.filter((item) => item.status === "Success").length,
+    Pending: scoped.filter((item) => item.status === "Pending").length,
+    Failed: scoped.filter((item) => item.status === "Failed").length,
+  };
+  const matches =
+    filters.status === "All"
+      ? [...scoped]
+      : scoped.filter((item) => item.status === filters.status);
   matches.sort((a, b) => {
     const comparison =
       filters.sortBy === "amount"
@@ -127,6 +145,12 @@ export function filterLedger(
       a.id.localeCompare(b.id)
     );
   });
+  const availablePeriods = [
+    ...new Set(transactions.map((item) => item.created_at.slice(0, 7))),
+  ].sort((a, b) => b.localeCompare(a));
+  const availablePlans = [
+    ...new Set(transactions.map((item) => item.plan)),
+  ].sort((a, b) => a.localeCompare(b));
   const page = Math.min(
     filters.page,
     Math.max(1, Math.ceil(matches.length / filters.pageSize)),
@@ -136,5 +160,8 @@ export function filterLedger(
     totalCount: matches.length,
     page,
     pageSize: filters.pageSize,
+    statusCounts,
+    availablePeriods,
+    availablePlans,
   };
 }

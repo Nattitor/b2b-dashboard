@@ -29,6 +29,12 @@ test("rejects malformed or unsafe database responses", () => {
   }
   assert.throws(() => parseTransaction({ ...transaction, status: "Paid" }));
   assert.throws(() =>
+    parseTransaction({ ...transaction, payment_method: "Crypto" }),
+  );
+  assert.throws(() =>
+    parseTransaction({ ...transaction, status_note: "x".repeat(201) }),
+  );
+  assert.throws(() =>
     parseTransaction({ ...transaction, created_at: "not-a-date" }),
   );
   assert.throws(() => parseTransaction({ ...transaction, customer: null }));
@@ -44,16 +50,35 @@ test("rejects malformed or unsafe database responses", () => {
 });
 
 test("bounds ledger response size and validates integer pagination", () => {
+  const emptyCounts = { All: 0, Success: 0, Pending: 0, Failed: 0 };
   assert.deepEqual(
-    parseLedgerResult({ data: [], totalCount: 0, page: 1, pageSize: 10 }),
-    { data: [], totalCount: 0, page: 1, pageSize: 10 },
+    parseLedgerResult({
+      data: [],
+      totalCount: 0,
+      page: 1,
+      pageSize: 10,
+      statusCounts: emptyCounts,
+      availablePeriods: [],
+      availablePlans: [],
+    }),
+    {
+      data: [],
+      totalCount: 0,
+      page: 1,
+      pageSize: 10,
+      statusCounts: emptyCounts,
+      availablePeriods: [],
+      availablePlans: [],
+    },
   );
   for (const patch of [
     { data: Array(11).fill(transaction) },
     { page: 0 },
     { page: 1.2 },
     { totalCount: -1 },
+    { pageSize: 15 },
     { pageSize: 1000 },
+    { availablePeriods: ["invalid-period"] },
   ]) {
     assert.throws(() =>
       parseLedgerResult({
@@ -61,6 +86,9 @@ test("bounds ledger response size and validates integer pagination", () => {
         totalCount: 0,
         page: 1,
         pageSize: 10,
+        statusCounts: emptyCounts,
+        availablePeriods: [],
+        availablePlans: [],
         ...patch,
       }),
     );

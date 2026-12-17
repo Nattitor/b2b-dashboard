@@ -11,7 +11,11 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { getLocalDatabasePath, openLocalDatabase } from "../lib/local-database";
-import { readLocalLedger, readLocalSnapshot } from "../lib/local-queries";
+import {
+  readLocalLedger,
+  readLocalLedgerExport,
+  readLocalSnapshot,
+} from "../lib/local-queries";
 import {
   LOCAL_APPLICATION_ID,
   LOCAL_SCHEMA_VERSION,
@@ -130,15 +134,19 @@ test("SQLite snapshot matches pure metrics across UTC boundaries and empty perio
   });
 });
 
-test("SQL ledger matches literal search, filters, deterministic sorting, and clamped pages", () => {
+test("SQL ledger matches literal search, filters, period, plan, pageSize, deterministic sorting, and export", () => {
   temporaryDatabase((path) => {
     const database = openLocalDatabase(path);
     try {
       const dataset = createDemoDataset();
       for (const params of [
         {},
-        { q: "NORTHSTAR" },
+        { q: "HARBOR" },
+        { status: "Pending", period: "2026-10" },
+        { status: "Success", period: "2026-10", plan: "Scale" },
         { status: "Pending", page: "99999" },
+        { pageSize: "25", status: "Success" },
+        { pageSize: "50" },
         { sortBy: "amount", order: "asc", page: "2" },
         { sortBy: "amount", order: "desc" },
         { sortBy: "created_at", order: "asc" },
@@ -153,6 +161,15 @@ test("SQL ledger matches literal search, filters, deterministic sorting, and cla
           JSON.stringify(params),
         );
       }
+      const pendingOct = parseLedgerFilters({
+        status: "Pending",
+        period: "2026-10",
+      });
+      const exported = readLocalLedgerExport(database, pendingOct);
+      assert.equal(
+        exported.length,
+        readLocalLedger(database, pendingOct).totalCount,
+      );
     } finally {
       database.close();
     }
@@ -281,7 +298,10 @@ test("SQL queries reject hostile or unbounded parameters", () => {
         { page: -1 },
         { page: 100_001 },
         { page: 1.5 },
+        { pageSize: 15 },
         { pageSize: 1000 },
+        { period: "2026-13" },
+        { plan: "x".repeat(101) },
         { sortBy: "amount; DROP TABLE customers" },
         { order: "desc; DELETE FROM transactions" },
         { status: "Unknown" },
@@ -303,24 +323,51 @@ test("SQL queries reject hostile or unbounded parameters", () => {
   });
 });
 
-test("schema enforces foreign keys, statuses, integer cents, and valid timestamps", () => {
+test("schema enforces foreign keys, statuses, payment methods, integer cents, and valid timestamps", () => {
   temporaryDatabase((path) => {
     openLocalDatabase(path).close();
     editDatabase(path, (database) => {
       const insert = database.prepare(
-        "INSERT INTO transactions (id, customer_id, plan_id, amount_cents, status, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+        "INSERT INTO transactions (id, customer_id, plan_id, amount_cents, status, payment_method, status_note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
       );
       const customer = createDemoDataset().customers[0].id;
       const plan = demoPlans[0].id;
-      for (const [id, customerId, amount, status, date] of [
-        ["bad-reference", "missing", 100, "Success", DEMO_AS_OF],
-        ["fractional-cents", customer, 1.25, "Success", DEMO_AS_OF],
-        ["negative", customer, -1, "Success", DEMO_AS_OF],
-        ["status", customer, 100, "Unknown", DEMO_AS_OF],
-        ["timestamp", customer, 100, "Success", "not-a-date"],
+      for (const [id, customerId, amount, status, method, note, date] of [
+        [
+          "bad-reference",
+          "missing",
+          100,
+          "Success",
+          "ACH",
+          "Settled",
+          DEMO_AS_OF,
+        ],
+        [
+          "fractional-cents",
+          customer,
+          1.25,
+          "Success",
+          "ACH",
+          "Settled",
+          DEMO_AS_OF,
+        ],
+        ["negative", customer, -1, "Success", "ACH", "Settled", DEMO_AS_OF],
+        ["status", customer, 100, "Unknown", "ACH", "Settled", DEMO_AS_OF],
+        ["method", customer, 100, "Success", "Cash", "Settled", DEMO_AS_OF],
+        ["timestamp", customer, 100, "Success", "ACH", "Settled", "not-a-date"],
       ] as const) {
         assert.throws(
-          () => insert.run(id, customerId, plan, amount, status, date),
+          () =>
+            insert.run(
+              id,
+              customerId,
+              plan,
+              amount,
+              status,
+              method,
+              note,
+              date,
+            ),
           /constraint|REAL value/i,
         );
       }
@@ -344,7 +391,15 @@ test("valid empty local databases remain empty instead of being reseeded", () =>
       );
       assert.deepEqual(
         readLocalLedger(database, parseLedgerFilters({ page: "999" })),
-        { data: [], totalCount: 0, page: 1, pageSize: 10 },
+        {
+          data: [],
+          totalCount: 0,
+          page: 1,
+          pageSize: 10,
+          statusCounts: { All: 0, Success: 0, Pending: 0, Failed: 0 },
+          availablePeriods: [],
+          availablePlans: [],
+        },
       );
     } finally {
       database.close();
