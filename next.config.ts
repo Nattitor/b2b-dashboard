@@ -16,6 +16,9 @@ const contentSecurityPolicy = [
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  experimental: {
+    agentUpgrade: "security",
+  },
   outputFileTracingExcludes: {
     "/*": ["./.data/**/*", "./.env*"],
   },
